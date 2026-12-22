@@ -150,7 +150,7 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
         .filter(d => !d.is_deleted && d.ship_date.startsWith(m.ym) && (custFilter === "ALL" || d.customer_id === custFilter))
         .reduce((s, d) => s + (d.origin_weight_kg || 0), 0);
       const mCostCalc = S.calcWeightedRMCost(mRecvRows);
-      const mCost = mCostCalc.rmCostPerKg > 0 ? mCostCalc.rmCostPerKg : (avgCostPrice || 9.34);
+      const mCost = mCostCalc.totalFgCostPerKg > 0 ? mCostCalc.totalFgCostPerKg : (totalFgCostPrice || 10.01);
       return { ...m, buyKg: mBuy, sellKg: mSell, avgCost: mCost, avgSell: avgSellPrice || 12.75 };
     });
 
@@ -225,9 +225,9 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
           <div class="kpi-sub">เฉลี่ยตาม PO</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">ต้นทุนเม็ดแห้งเฉลี่ย (Weighted RM)</div>
-          <div class="kpi-value">${S.fmtMoney(avgCostPrice, role.canSeeCosts)} <span style="font-size:12px">฿/กก.</span></div>
-          <div class="kpi-sub">รวมค่าอบ/แปรรูป: ${S.fmtMoney(totalFgCostPrice, role.canSeeCosts)} ฿/กก. (+${rmSummary.processingCostPerKg.toFixed(2)})</div>
+          <div class="kpi-label">ต้นทุนเฉลี่ยเข้าคลัง (รวมลดชื้น + โสหุ้ย)</div>
+          <div class="kpi-value">${S.fmtMoney(totalFgCostPrice, role.canSeeCosts)} <span style="font-size:12px">฿/กก.</span></div>
+          <div class="kpi-sub">เนื้อเม็ดแห้ง ${S.fmtMoney(avgCostPrice, role.canSeeCosts)} + โสหุ้ย ${rmSummary.processingCostPerKg.toFixed(2)} ฿/กก.</div>
         </div>
       </div>
 
@@ -253,6 +253,57 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
           ${renderLineChartSVG(chartSeries)}
         </div>
       </div>
+
+      ${role.canSeeCosts ? `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">โครงสร้างต้นทุนรับซื้อและแปลงเข้าคลัง (แยกตามรูปแบบข้าวโพด)</div>
+            <div style="font-size:12px;color:var(--text-muted)">น้ำหนักในคลังคิดเป็นเม็ดแห้งพร้อมขายเท่านั้น | ต้นทุนสุทธิเข้าคลัง = (ยอดซื้อ ÷ น้ำหนักเม็ดแห้ง) + โสหุ้ย ${rmSummary.processingCostPerKg.toFixed(2)} ฿/กก.</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>รูปแบบการรับซื้อ</th>
+                <th class="num">จำนวนเที่ยว</th>
+                <th class="num">น้ำหนักรับซื้อ (กก.)</th>
+                <th class="num">เม็ดแห้งเข้าคลัง (กก.)</th>
+                <th class="num">ยอดซื้อจริง (บาท)</th>
+                <th class="num">ต้นทุนซื้อ+ลดชื้น (฿/กก.)</th>
+                <th class="num">โสหุ้ย (฿/กก.)</th>
+                <th class="num">ต้นทุนสุทธิเข้าคลัง (฿/กก.)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rmSummary.formBreakdown.map(b => `
+                <tr>
+                  <td><strong>${b.formNameTH}</strong></td>
+                  <td class="num">${S.fmtNum(b.count)}</td>
+                  <td class="num">${S.fmtNum(b.rawKg)}</td>
+                  <td class="num"><strong style="color:var(--blue-600)">${S.fmtNum(b.dryKg)}</strong></td>
+                  <td class="num">${S.fmtMoney(b.buyAmt, true)}</td>
+                  <td class="num">${S.fmtMoney(b.rmPerKg, true)}</td>
+                  <td class="num">${b.overheadPerKg.toFixed(2)}</td>
+                  <td class="num"><strong>${S.fmtMoney(b.totalPerKg, true)}</strong></td>
+                </tr>
+              `).join("")}
+              <tr style="background:var(--bg-subtle);font-weight:700">
+                <td>รวมเฉลี่ยถ่วงน้ำหนักทั้งหมด</td>
+                <td class="num">${S.fmtNum(recvFiltered.length)}</td>
+                <td class="num">${S.fmtNum(rmSummary.totalRawKg)}</td>
+                <td class="num" style="color:var(--blue-600)">${S.fmtNum(rmSummary.totalDryKg)}</td>
+                <td class="num">${S.fmtMoney(rmSummary.totalAmount, true)}</td>
+                <td class="num">${S.fmtMoney(rmSummary.rmCostPerKg, true)}</td>
+                <td class="num">${rmSummary.processingCostPerKg.toFixed(2)}</td>
+                <td class="num" style="color:var(--green-700)">${S.fmtMoney(rmSummary.totalFgCostPerKg, true)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      ` : ""}
 
       <div class="card">
         <div class="card-header"><div class="card-title">1. ตาราง Stockcard คงคลังแยกตามเกรด</div></div>

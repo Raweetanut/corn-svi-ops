@@ -193,7 +193,8 @@ window.CORNOPS_VIEWS.warehouse = function (container) {
     const avgDailyOut = totalDelivKg / daysSpan;
 
     const totalAvail = piles.filter(p => p.status !== "CLOSED").reduce((s, p) => s + S.calcAvailableKg(p), 0);
-    const totalValue = piles.filter(p => p.status !== "CLOSED").reduce((s, p) => s + S.calcAvailableKg(p) * (p.lot_cost_per_kg || 11.5), 0);
+    const liveAvgFgCost = S.calcWeightedRMCost(state.receiving.filter(r => !r.is_deleted)).totalFgCostPerKg || 10.5;
+    const totalValue = piles.filter(p => p.status !== "CLOSED").reduce((s, p) => s + S.calcAvailableKg(p) * (liveAvgFgCost || p.lot_cost_per_kg || 10.5), 0);
     const overallDos = avgDailyOut > 0 ? (totalAvail / avgDailyOut).toFixed(1) : "999";
 
     const gradeRows = grades

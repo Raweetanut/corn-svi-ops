@@ -376,72 +376,122 @@
     };
   }
 
-  // แปลงน้ำหนักดิบเป็นน้ำหนักเม็ดแห้งเทียบเท่า (Dry Equivalent kg) ตามสูตรทำงานจริง SVI
+  // แปลงน้ำหนักดิบเป็นน้ำหนักเม็ดแห้งพร้อมขาย (Dry Equivalent kg) + ต้นทุนสุทธิเข้าคลังตามรูปแบบข้าวโพด 3 ประเภท
   function calcDryEquiv(recvRow) {
     const cfg = getActiveCostConfig();
     const wt = Number(recvRow.net_weight_kg || 0);
-    if (wt <= 0) return { dryKg: 0, yieldPct: 0, formType: "EMPTY", modeLabel: "-" };
+    const amt = Number(recvRow.net_amount || 0);
+    const overhead = Number(cfg.processing_cost_kg || 0);
+    if (wt <= 0) {
+      return {
+        rawKg: 0, afterShellKg: 0, dryKg: 0, yieldPct: 0,
+        formType: "EMPTY", formNameTH: "-", modeLabel: "-",
+        rmCostPerDryKg: 0, overheadPerKg: overhead, totalUnitCostKg: 0, totalLotCostThb: 0
+      };
+    }
 
     const shellRate = cfg.cob_shell_loss_pct / 100;
     const moistRate = cfg.wet_moisture_loss_pct / 100;
 
+    let afterShellKg = wt;
+    let dryKg = wt;
+    let formType = "DRY_KERNEL";
+    let formNameTH = "ข้าวโพดเม็ดแห้ง";
+    let modeLabel = "เม็ดแห้ง (100% + โสหุ้ย)";
+
     if (isCob(recvRow.corn_type)) {
-      const afterShell = wt - Math.round(wt * shellRate);
-      const dryKg = afterShell - Math.round(afterShell * moistRate);
-      const yieldPct = (dryKg / wt) * 100;
-      return {
-        dryKg,
-        yieldPct,
-        formType: "COB",
-        modeLabel: `ฝัก (-ซัง ${cfg.cob_shell_loss_pct}% / -ชื้น ${cfg.wet_moisture_loss_pct}%)`
-      };
+      afterShellKg = wt - Math.round(wt * shellRate);
+      dryKg = afterShellKg - Math.round(afterShellKg * moistRate);
+      formType = "COB";
+      formNameTH = "ข้าวโพดฝัก";
+      modeLabel = `ฝัก (หักซัง ${cfg.cob_shell_loss_pct}% + ลดชื้น ${cfg.wet_moisture_loss_pct}% + โสหุ้ย ${overhead.toFixed(2)})`;
+    } else {
+      const moist = Number(recvRow.moisture_pct || 0);
+      const supName = String(recvRow.supplier_name || "");
+      const isPuaDry = /ปั๊ว|ปั้ว/i.test(supName) || (moist > 0 && moist <= cfg.dry_moisture_threshold_pct);
+      if (!isPuaDry) {
+        dryKg = Math.round(wt * (1 - moistRate));
+        formType = "WET_KERNEL";
+        formNameTH = "ข้าวโพดเม็ดชื้น";
+        modeLabel = `เม็ดชื้น (ลดชื้น ${cfg.wet_moisture_loss_pct}% + โสหุ้ย ${overhead.toFixed(2)})`;
+      }
     }
 
-    // ข้าวโพดเม็ด: แยก "เม็ดแห้ง (ปั๊ว/PO หรือความชื้น <= เกณฑ์)" vs "เม็ดเปียก"
-    const moist = Number(recvRow.moisture_pct || 0);
-    const supName = String(recvRow.supplier_name || "");
-    const isPuaDry = /ปั๊ว|ปั้ว/i.test(supName) || (moist > 0 && moist <= cfg.dry_moisture_threshold_pct);
-    if (isPuaDry) {
-      return {
-        dryKg: wt,
-        yieldPct: 100,
-        formType: "DRY_KERNEL",
-        modeLabel: "เม็ดแห้ง (100%)"
-      };
-    }
+    const yieldPct = (dryKg / wt) * 100;
+    const rmCostPerDryKg = dryKg > 0 ? amt / dryKg : 0;
+    const totalUnitCostKg = dryKg > 0 ? rmCostPerDryKg + overhead : 0;
+    const totalLotCostThb = amt + dryKg * overhead;
 
-    const dryKg = Math.round(wt * (1 - moistRate));
     return {
+      rawKg: wt,
+      afterShellKg,
       dryKg,
-      yieldPct: (1 - moistRate) * 100,
-      formType: "WET_KERNEL",
-      modeLabel: `เม็ดเปียก (-ชื้น ${cfg.wet_moisture_loss_pct}%)`
+      yieldPct,
+      formType,
+      formNameTH,
+      modeLabel,
+      rmCostPerDryKg,
+      overheadPerKg: overhead,
+      totalUnitCostKg,
+      totalLotCostThb
     };
   }
 
-  // คำนวณต้นทุนวัตถุดิบเฉลี่ยถ่วงน้ำหนัก (Weighted Average RM Cost & Total FG Cost)
+  // คำนวณต้นทุนเฉลี่ยถ่วงน้ำหนักในคลัง (แยกตาม 3 รูปแบบ: ฝัก / เม็ดชื้น / เม็ดแห้ง + รวมทั้งหมด)
   function calcWeightedRMCost(recvRows) {
     const cfg = getActiveCostConfig();
+    const overhead = Number(cfg.processing_cost_kg || 0);
     let totalRawKg = 0;
     let totalDryKg = 0;
     let totalAmount = 0;
+    let totalOverheadThb = 0;
+
+    const byForm = {
+      COB: { formNameTH: "ข้าวโพดฝัก", count: 0, rawKg: 0, dryKg: 0, buyAmt: 0, overheadThb: 0 },
+      WET_KERNEL: { formNameTH: "ข้าวโพดเม็ดชื้น", count: 0, rawKg: 0, dryKg: 0, buyAmt: 0, overheadThb: 0 },
+      DRY_KERNEL: { formNameTH: "ข้าวโพดเม็ดแห้ง", count: 0, rawKg: 0, dryKg: 0, buyAmt: 0, overheadThb: 0 }
+    };
+
     (recvRows || []).forEach(r => {
       const wt = Number(r.net_weight_kg || 0);
       const amt = Number(r.net_amount || 0);
       if (wt <= 0) return;
+      const eq = calcDryEquiv(r);
+      const ovThb = eq.dryKg * overhead;
       totalRawKg += wt;
-      totalDryKg += calcDryEquiv(r).dryKg;
+      totalDryKg += eq.dryKg;
       totalAmount += amt;
+      totalOverheadThb += ovThb;
+
+      const bucket = byForm[eq.formType];
+      if (bucket) {
+        bucket.count += 1;
+        bucket.rawKg += wt;
+        bucket.dryKg += eq.dryKg;
+        bucket.buyAmt += amt;
+        bucket.overheadThb += ovThb;
+      }
     });
+
+    const formBreakdown = Object.keys(byForm).map(k => {
+      const b = byForm[k];
+      const rmPerKg = b.dryKg > 0 ? b.buyAmt / b.dryKg : 0;
+      const totalPerKg = b.dryKg > 0 ? (b.buyAmt + b.overheadThb) / b.dryKg : 0;
+      return { ...b, formType: k, rmPerKg, overheadPerKg: overhead, totalPerKg };
+    });
+
     const rmCostPerKg = totalDryKg > 0 ? totalAmount / totalDryKg : 0;
-    const totalFgCostPerKg = rmCostPerKg > 0 ? rmCostPerKg + cfg.processing_cost_kg : 0;
+    const totalFgCostPerKg = totalDryKg > 0 ? (totalAmount + totalOverheadThb) / totalDryKg : 0;
     return {
       totalRawKg,
       totalDryKg,
       totalAmount,
+      totalOverheadThb,
+      totalInventoryCostThb: totalAmount + totalOverheadThb,
       rmCostPerKg,
-      processingCostPerKg: cfg.processing_cost_kg,
-      totalFgCostPerKg
+      processingCostPerKg: overhead,
+      totalFgCostPerKg,
+      formBreakdown
     };
   }
 
