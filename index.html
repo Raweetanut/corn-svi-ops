@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบจัดการข้าวโพด — บจก. ส.วิริยะ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <!-- SheetJS สำหรับอ่านไฟล์ .xlsx จาก WinWeigh บน Browser โดยตรง (ไม่หน่วง Server) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+</head>
+<body>
+  <div id="loginScreen"></div>
+  <div class="app-shell" id="appShell" style="display:none">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-icon" style="font-size:20px">🌽</div>
+          <div class="brand-text">
+            <h1>ระบบจัดการข้าวโพด</h1>
+            <span>บจก. ส.วิริยะ อินเตอร์เทรด</span>
+          </div>
+        </div>
+        <button class="toggle-btn" id="sidebarToggle" title="ย่อ/ขยายเมนู">☰</button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav"></nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-avatar" id="userAvatar">US</div>
+          <div class="user-meta">
+            <strong id="userName">User</strong>
+            <span id="userRole">Role</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h2 id="pageTitle">Dashboard</h2>
+          <p id="pageDesc">ภาพรวมระบบบริหารจัดการธุรกิจข้าวโพด</p>
+        </div>
+        <div class="topbar-actions">
+          <select id="roleSwitcher" class="role-select" style="display:none" title="สลับมุมมองทีมงาน (เฉพาะ Admin)"></select>
+          <button class="btn btn-outline btn-sm" id="btnSyncSheets" title="ดึงข้อมูลล่าสุดจาก Google Sheets">🔄 ซิงค์ Sheets</button>
+          <button class="btn btn-navy btn-sm" id="btnLogout">ออกจากระบบ</button>
+        </div>
+      </header>
+
+      <main class="main-content" id="mainContent"></main>
+
+      <footer class="app-footer">
+        <span>ระบบจัดการข้าวโพด MVP — เชื่อมโยงข้อมูลรับซื้อ ผลิต คลัง QC และจัดส่ง</span>
+        <strong id="footerCredit">Developed by Raweetanut Aj.Por</strong>
+      </footer>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="config.js"></script>
+  <script src="state.js"></script>
+  <script src="views/dashboard.js"></script>
+  <script src="views/receiving.js"></script>
+  <script src="views/production.js"></script>
+  <script src="views/qc.js"></script>
+  <script src="views/warehouse.js"></script>
+  <script src="views/sales.js"></script>
+  <script src="views/settings.js"></script>
+  <script src="views/admin.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
