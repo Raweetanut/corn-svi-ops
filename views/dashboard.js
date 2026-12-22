@@ -108,9 +108,10 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
 
     const recvFiltered = state.receiving.filter(r =>
       !r.is_deleted &&
+      (!r.physical_qc || r.physical_qc === "PASS") &&
       r.recv_date >= startDate &&
       r.recv_date <= endDate &&
-      (cornFilter === "ALL" || r.corn_type === cornFilter)
+      (cornFilter === "ALL" || (cornFilter === "KERNEL" ? S.isKernel(r.corn_type) : S.isCob(r.corn_type)))
     );
     const totalReceivingKg = recvFiltered.reduce((s, r) => s + (r.net_weight_kg || 0), 0);
 
@@ -147,7 +148,7 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
     const months = getLast12Months(endDate);
     const chartSeries = months.map(m => {
       const mBuy = state.receiving
-        .filter(r => !r.is_deleted && r.recv_date.startsWith(m.ym) && (cornFilter === "ALL" || r.corn_type === cornFilter))
+        .filter(r => !r.is_deleted && (!r.physical_qc || r.physical_qc === "PASS") && r.recv_date.startsWith(m.ym) && (cornFilter === "ALL" || (cornFilter === "KERNEL" ? S.isKernel(r.corn_type) : S.isCob(r.corn_type))))
         .reduce((s, r) => s + (r.net_weight_kg || 0), 0);
       const mSell = state.deliveries
         .filter(d => !d.is_deleted && d.ship_date.startsWith(m.ym) && (custFilter === "ALL" || d.customer_id === custFilter))

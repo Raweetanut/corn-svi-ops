@@ -207,7 +207,7 @@
 
   function cornTypeTH(val) {
     if (isCob(val)) return "ข้าวโพดฝัก";
-    if (isKernel(val)) return "ข้าวโพดเมล็ด";
+    if (isKernel(val)) return "ข้าวโพดเม็ด";
     return val || "-";
   }
 
@@ -250,7 +250,7 @@
       s.fgWarehouse = d.T_FG_WH.map(p => ({
         ...p,
         created_at: toBangkokDate(p.created_at),
-        storage_cap_kg: Number(p.storage_cap_kg || p.est_weight_kg || 0),
+        storage_cap_kg: Number(p.storage_cap_kg || p.storage_cap || p.est_weight_kg || 0),
         physical_remaining_kg: Number(p.physical_remaining_kg || 0),
         in_transit_kg: Number(p.in_transit_kg || 0),
         lot_cost_per_kg: Number(p.lot_cost_per_kg || 0),
@@ -277,9 +277,13 @@
       }));
     }
     if (d.T_Deliveries && d.T_Deliveries.length) {
+      const poCustMap = {};
+      (s.salesPO || []).forEach(po => { poCustMap[String(po.po_no)] = po.customer_id; });
       s.deliveries = d.T_Deliveries.map(dl => ({
         ...dl,
         ship_date: toBangkokDate(dl.ship_date),
+        customer_id: dl.customer_id || poCustMap[String(dl.po_no || "")] || "",
+        winweigh_ticket_no: dl.winweigh_ticket_no || dl.winweigh_no || "",
         origin_weight_kg: Number(dl.origin_weight_kg || 0),
         dest_weight_kg: Number(dl.dest_weight_kg || 0),
         is_deleted: dl.is_deleted === true || String(dl.is_deleted).toUpperCase() === "TRUE"
@@ -465,6 +469,16 @@
       const matchedSup = s.suppliers.find(sp => sp.supplier_name === normSup || (sp.alias_names || "").split(",").map(x => x.trim()).includes(normSup));
       const supplierId = normSup === "ทั่วไป" ? "SUP-WALKIN" : (matchedSup ? matchedSup.supplier_id : "PENDING_SUP");
 
+      const prodNameRaw = String(r.ProductName || "").trim();
+      let normalizedCornType = "ข้าวโพดเม็ด";
+      if (/ฝัก/i.test(prodNameRaw) || prodCode === "002" || prodCode === "2") {
+        normalizedCornType = "ข้าวโพดฝัก";
+      } else if (/เม็ด|เมล็ด/i.test(prodNameRaw) || prodCode === "003" || prodCode === "3") {
+        normalizedCornType = "ข้าวโพดเม็ด";
+      } else if (prodNameRaw) {
+        normalizedCornType = prodNameRaw;
+      }
+
       preview.newReceiving.push({
         recv_id: "RCV-" + dateStr.replace(/-/g, "") + "-" + String(preview.newReceiving.length + 1).padStart(3, "0"),
         transaction_key: txKey,
@@ -475,7 +489,7 @@
         supplier_type: typeCode === "111" ? "พ่อค้า" : "ชาวไร่",
         vehicle_code: String(r.VehicleCode || "").trim(),
         product_code: prodCode,
-        corn_type: prodCode === "002" ? "COB" : "KERNEL",
+        corn_type: normalizedCornType,
         net_weight_kg: Math.round(weight),
         moisture_pct: moisture,
         buy_price_net: price,
@@ -526,13 +540,34 @@
 
     preview.newDeliveries.forEach(d => s.deliveries.unshift(d));
     rebuildIndex();
+    const impId = "IMP-" + Date.now().toString().slice(-6);
+    const stamp = nowStamp();
+    const uid = (getCurrentUser() && getCurrentUser().user_id) || "USR-05";
     logAudit(
       "WINWEIGH_IMPORT",
       "T_Receiving / T_Deliveries",
-      "IMP-" + Date.now().toString().slice(-6),
+      impId,
       `นำเข้า ${preview.newReceiving.length} รับซื้อ, ${preview.newDeliveries.length} ส่งมอบ, เพิ่มผู้ขายใหม่ ${autoAddedSups} ราย (ข้ามซ้ำ ${preview.skippedDuplicates}, Flag ${preview.anomalies.length})`,
       fileName
     );
+    // ซิงค์ข้อมูลที่นำเข้าใหม่ขึ้น Google Sheets ทันที
+    if (preview.newReceiving.length) {
+      pushToSheets("T_Receiving", "append", {
+        rows: preview.newReceiving.map(r => ({
+          ...r,
+          created_at: stamp, created_by: uid, updated_at: stamp, updated_by: uid, import_batch_id: impId
+        }))
+      });
+    }
+    if (preview.newDeliveries.length) {
+      pushToSheets("T_Deliveries", "append", {
+        rows: preview.newDeliveries.map(d => ({
+          ...d,
+          winweigh_no: d.winweigh_ticket_no || "",
+          created_at: stamp, created_by: uid, updated_at: stamp, updated_by: uid
+        }))
+      });
+    }
     saveState();
   }
 

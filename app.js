@@ -226,6 +226,15 @@
 
     document.getElementById("footerCredit").textContent = C.footerText;
     renderApp();
+
+    // ซิงค์ข้อมูลล่าสุดจาก Google Sheets อัตโนมัติตอนเปิดเว็บ (ป้องกันข้อมูล Demo ค้างใน localStorage)
+    if (C.gasWebAppUrl) {
+      S.syncFromSheets().then(res => {
+        if (res && res.ok) {
+          renderApp();
+        }
+      }).catch(() => {});
+    }
   }
 
   window.CORNOPS_APP = { renderApp, toast };
