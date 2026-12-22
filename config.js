@@ -103,5 +103,25 @@ window.CORNOPS_CONFIG = {
   warehouses: [
     { warehouse_id: "WH-01", warehouse_name: "โกดัง 1 (ลพบุรี)", bays: ["1", "2", "3"] },
     { warehouse_id: "WH-02", warehouse_name: "โกดัง 2 (ลานขยาย)", bays: ["4", "5", "6"] }
+  ],
+
+  // พารามิเตอร์ต้นทุนและอัตราแปลงค่า (M_Cost_Config — อ้างอิงสูตรทำงานจริง SVI)
+  costConfig: [
+    {
+      effective_date: "2026-12-01",
+      processing_cost_kg: 0.67,
+      logistics_cost_kg: 0.35,
+      interest_rate_month_pct: 1.00,
+      daily_capacity_ton: 300,
+      capacity_alert_pct: 30,
+      cob_shell_loss_pct: 17.0,
+      wet_moisture_loss_pct: 20.0,
+      dry_moisture_threshold_pct: 15.0,
+      default_yield_cob_pct: 66.4,
+      default_yield_kernel_pct: 80.0,
+      base_moisture_pct: 30.0,
+      max_buy_moisture_pct: 35.0,
+      notes: "อ้างอิงสูตรทำงานจริง SVI (หักซัง 17%, หักความชื้น 20%, เม็ดแห้ง <=15% คงเหลือ 100%)"
+    }
   ]
 };

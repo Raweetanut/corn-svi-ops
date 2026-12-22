@@ -113,7 +113,9 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
       r.recv_date <= endDate &&
       (cornFilter === "ALL" || (cornFilter === "KERNEL" ? S.isKernel(r.corn_type) : S.isCob(r.corn_type)))
     );
-    const totalReceivingKg = recvFiltered.reduce((s, r) => s + (r.net_weight_kg || 0), 0);
+    const rmSummary = S.calcWeightedRMCost(recvFiltered);
+    const totalReceivingKg = rmSummary.totalRawKg;
+    const totalDryEquivKg = rmSummary.totalDryKg;
 
     const activePOs = state.salesPO.filter(po =>
       !po.is_deleted &&
@@ -136,26 +138,20 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
       ? activePOs.reduce((s, p) => s + (p.sell_price_kg || 0), 0) / activePOs.length
       : 0;
 
-    const activePiles = state.fgWarehouse.filter(p =>
-      !p.is_deleted && p.status !== "CLOSED" &&
-      (gradeFilter === "ALL" || p.internal_grade === gradeFilter)
-    );
-    const avgCostPrice = activePiles.length
-      ? activePiles.reduce((s, p) => s + (p.lot_cost_per_kg || 0), 0) / activePiles.length
-      : 0;
+    const avgCostPrice = rmSummary.rmCostPerKg;
+    const totalFgCostPrice = rmSummary.totalFgCostPerKg;
 
     // 12-Month Chart Series
     const months = getLast12Months(endDate);
     const chartSeries = months.map(m => {
-      const mBuy = state.receiving
-        .filter(r => !r.is_deleted && (!r.physical_qc || r.physical_qc === "PASS") && r.recv_date.startsWith(m.ym) && (cornFilter === "ALL" || (cornFilter === "KERNEL" ? S.isKernel(r.corn_type) : S.isCob(r.corn_type))))
-        .reduce((s, r) => s + (r.net_weight_kg || 0), 0);
+      const mRecvRows = state.receiving.filter(r => !r.is_deleted && (!r.physical_qc || r.physical_qc === "PASS") && r.recv_date.startsWith(m.ym) && (cornFilter === "ALL" || (cornFilter === "KERNEL" ? S.isKernel(r.corn_type) : S.isCob(r.corn_type))));
+      const mBuy = mRecvRows.reduce((s, r) => s + (r.net_weight_kg || 0), 0);
       const mSell = state.deliveries
         .filter(d => !d.is_deleted && d.ship_date.startsWith(m.ym) && (custFilter === "ALL" || d.customer_id === custFilter))
         .reduce((s, d) => s + (d.origin_weight_kg || 0), 0);
-      const mRecvRows = state.receiving.filter(r => !r.is_deleted && r.recv_date.startsWith(m.ym) && r.buy_price_net > 0);
-      const mCost = mRecvRows.length ? mRecvRows.reduce((s, r) => s + r.buy_price_net, 0) / mRecvRows.length : (avgCostPrice || 9.2);
-      return { ...m, buyKg: mBuy, sellKg: mSell, avgCost: mCost, avgSell: avgSellPrice || 12.7 };
+      const mCostCalc = S.calcWeightedRMCost(mRecvRows);
+      const mCost = mCostCalc.rmCostPerKg > 0 ? mCostCalc.rmCostPerKg : (avgCostPrice || 9.34);
+      return { ...m, buyKg: mBuy, sellKg: mSell, avgCost: mCost, avgSell: avgSellPrice || 12.75 };
     });
 
     // 1. Stockcard Table
@@ -204,9 +200,9 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
 
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-label">ปริมาณรับซื้อ</div>
+          <div class="kpi-label">ปริมาณรับซื้อ (ดิบ / แปลงเม็ดแห้ง)</div>
           <div class="kpi-value">${S.fmtNum(totalReceivingKg)} <span style="font-size:12px">กก.</span></div>
-          <div class="kpi-sub">${recvFiltered.length} เที่ยวรับซื้อ</div>
+          <div class="kpi-sub">เม็ดแห้งเทียบเท่า <strong>${S.fmtNum(totalDryEquivKg)} กก.</strong> (${recvFiltered.length} เที่ยว)</div>
         </div>
         <div class="kpi-card blue">
           <div class="kpi-label">ปริมาณขายออก</div>
@@ -229,9 +225,9 @@ window.CORNOPS_VIEWS.dashboard = function (container) {
           <div class="kpi-sub">เฉลี่ยตาม PO</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">ต้นทุนกองเฉลี่ย</div>
+          <div class="kpi-label">ต้นทุนเม็ดแห้งเฉลี่ย (Weighted RM)</div>
           <div class="kpi-value">${S.fmtMoney(avgCostPrice, role.canSeeCosts)} <span style="font-size:12px">฿/กก.</span></div>
-          <div class="kpi-sub">ต้นทุน FG ในคลัง</div>
+          <div class="kpi-sub">รวมค่าอบ/แปรรูป: ${S.fmtMoney(totalFgCostPrice, role.canSeeCosts)} ฿/กก. (+${rmSummary.processingCostPerKg.toFixed(2)})</div>
         </div>
       </div>
 

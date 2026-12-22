@@ -14,7 +14,7 @@ function doGet(e) {
 
   if (action === "bootstrap") {
     const sheets = [
-      "M_Users", "M_Suppliers", "M_Grades", "M_Customers", "M_Mix_Formulas",
+      "M_Users", "M_Suppliers", "M_Grades", "M_Customers", "M_Mix_Formulas", "M_Cost_Config",
       "T_Receiving", "T_Production_WIP", "T_FG_WH", "T_QC_Lab", "T_Fumigation",
       "T_Sales_PO", "T_Deliveries", "T_Stock_Adjust", "SYS_Audit_Log"
     ];

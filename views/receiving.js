@@ -69,7 +69,9 @@ window.CORNOPS_VIEWS.receiving = function (container) {
         (!searchText || String(r.supplier_name || "").includes(searchText) || String(r.ticket_no || "").includes(searchText) || String(r.recv_id || "").includes(searchText));
     });
 
-    const totalKg = filtered.reduce((s, r) => s + Number(r.net_weight_kg || 0), 0);
+    const rmCalc = S.calcWeightedRMCost(filtered);
+    const totalKg = rmCalc.totalRawKg;
+    const totalDryEquivKg = rmCalc.totalDryKg;
     const kernelKg = filtered.filter(r => S.isKernel(r.corn_type)).reduce((s, r) => s + Number(r.net_weight_kg || 0), 0);
     const cobKg = filtered.filter(r => S.isCob(r.corn_type)).reduce((s, r) => s + Number(r.net_weight_kg || 0), 0);
     const sellerCount = new Set(filtered.map(r => r.supplier_name)).size;
@@ -142,11 +144,11 @@ window.CORNOPS_VIEWS.receiving = function (container) {
       </div>
 
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">จำนวนรับซื้อรวม</div><div class="kpi-value">${S.fmtNum(totalKg)} <span style="font-size:13px;font-weight:500">กก.</span></div><div class="kpi-sub">${S.fmtNum(filtered.length)} เที่ยวรับซื้อ</div></div>
+        <div class="kpi-card"><div class="kpi-label">จำนวนรับซื้อรวม (ดิบ)</div><div class="kpi-value">${S.fmtNum(totalKg)} <span style="font-size:13px;font-weight:500">กก.</span></div><div class="kpi-sub">${S.fmtNum(filtered.length)} เที่ยวรับซื้อ</div></div>
+        <div class="kpi-card blue"><div class="kpi-label">แปลงเป็นเม็ดแห้ง (Dry Equiv.)</div><div class="kpi-value">${S.fmtNum(totalDryEquivKg)} <span style="font-size:13px;font-weight:500">กก.</span></div><div class="kpi-sub">Yield เฉลี่ย ${totalKg > 0 ? ((totalDryEquivKg / totalKg) * 100).toFixed(1) : 0}% (ตาม M_Cost_Config)</div></div>
         <div class="kpi-card gold"><div class="kpi-label">น้ำหนักข้าวโพดเม็ด</div><div class="kpi-value">${S.fmtNum(kernelKg)} <span style="font-size:13px;font-weight:500">กก.</span></div><div class="kpi-sub">${totalKg > 0 ? ((kernelKg / totalKg) * 100).toFixed(1) : 0}% ของทั้งหมด</div></div>
         <div class="kpi-card orange"><div class="kpi-label">น้ำหนักข้าวโพดฝัก</div><div class="kpi-value">${S.fmtNum(cobKg)} <span style="font-size:13px;font-weight:500">กก.</span></div><div class="kpi-sub">${totalKg > 0 ? ((cobKg / totalKg) * 100).toFixed(1) : 0}% ของทั้งหมด</div></div>
-        <div class="kpi-card blue"><div class="kpi-label">จำนวนผู้ขาย</div><div class="kpi-value">${S.fmtNum(sellerCount)} <span style="font-size:13px;font-weight:500">ราย</span></div><div class="kpi-sub">ไม่ซ้ำชื่อในช่วงที่เลือก</div></div>
-        <div class="kpi-card navy"><div class="kpi-label">ความชื้นเฉลี่ยถ่วงน้ำหนัก</div><div class="kpi-value">${avgMoisture.toFixed(1)}<span style="font-size:14px;font-weight:600">%</span></div><div class="kpi-sub">เฉลี่ยตามน้ำหนักสุทธิ</div></div>
+        <div class="kpi-card navy"><div class="kpi-label">ความชื้นเฉลี่ย / ผู้ขาย</div><div class="kpi-value">${avgMoisture.toFixed(1)}<span style="font-size:14px;font-weight:600">%</span></div><div class="kpi-sub">${S.fmtNum(sellerCount)} ราย ไม่ซ้ำชื่อ</div></div>
       </div>
 
       <div class="card">
@@ -163,23 +165,28 @@ window.CORNOPS_VIEWS.receiving = function (container) {
             <thead>
               <tr>
                 <th>รหัสรับซื้อ</th><th>วันที่ (ว/ด/ป)</th><th>ผู้ขาย (Supplier)</th><th>ประเภท</th><th>ชนิด</th>
-                <th class="num">น้ำหนักสุทธิ (กก.)</th><th class="num">ความชื้น (%)</th>
+                <th class="num">น้ำหนักรับซื้อ (กก.)</th><th class="num">แปลงเม็ดแห้ง (กก.)</th><th class="num">ความชื้น (%)</th>
                 ${role.canSeeBuyPrice ? '<th class="num">ราคา/กก.</th><th class="num">ยอดเงิน (บาท)</th>' : ""}
                 <th>สถานะคิวอบ</th><th>หมายเหตุ</th>
               </tr>
             </thead>
             <tbody>
-              ${pageRows.length ? pageRows.map(r => `
+              ${pageRows.length ? pageRows.map(r => {
+                const eq = S.calcDryEquiv(r);
+                return `
                 <tr>
                   <td><strong>${r.recv_id}</strong></td><td>${S.fmtDateTH(r.recv_date)}</td>
                   <td>${r.supplier_name} <span style="font-size:11px;color:var(--text-muted)">(${r.supplier_id || "-"})</span></td>
                   <td><span class="badge ${r.supplier_type === "พ่อค้า" ? "badge-gold" : "badge-gray"}">${r.supplier_type}</span></td>
-                  <td>${S.cornTypeTH(r.corn_type)}</td><td class="num"><strong>${S.fmtNum(r.net_weight_kg)}</strong></td><td class="num">${r.moisture_pct}%</td>
+                  <td>${S.cornTypeTH(r.corn_type)}</td><td class="num"><strong>${S.fmtNum(r.net_weight_kg)}</strong></td>
+                  <td class="num" title="${eq.modeLabel}"><strong style="color:var(--blue-600)">${S.fmtNum(eq.dryKg)}</strong></td>
+                  <td class="num">${r.moisture_pct}%</td>
                   ${role.canSeeBuyPrice ? `<td class="num">${S.fmtMoney(r.buy_price_net, true)}</td><td class="num">${S.fmtMoney(r.net_amount, true)}</td>` : ""}
                   <td><span class="badge ${r.receiving_status === "PENDING_DRY" ? "badge-orange" : r.receiving_status === "IN_WIP" ? "badge-blue" : "badge-green"}">${r.receiving_status}</span></td>
                   <td style="font-size:12px;color:var(--text-secondary)">${r.remark_raw || "-"}</td>
                 </tr>
-              `).join("") : `<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:20px">ไม่มีรายการรับซื้อในวันที่เลือก (กดปุ่ม "ดูข้อมูลย้อนหลังทั้งหมด" หรือเลือกวันที่อื่น)</td></tr>`}
+              `;
+              }).join("") : `<tr><td colspan="12" style="text-align:center;color:var(--text-muted);padding:20px">ไม่มีรายการรับซื้อในวันที่เลือก (กดปุ่ม "ดูข้อมูลย้อนหลังทั้งหมด" หรือเลือกวันที่อื่น)</td></tr>`}
             </tbody>
           </table>
         </div>

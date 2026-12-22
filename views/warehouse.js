@@ -352,7 +352,8 @@ window.CORNOPS_VIEWS.warehouse = function (container) {
           existing.internal_grade = grade;
           existing.status = "READY_FOR_SALE";
         } else {
-          state.fgWarehouse.unshift({ pile_id: pileId, bay_no: bay, prod_ids: prodId, storage_cap_kg: 200000, physical_remaining_kg: wt, in_transit_kg: 0, internal_grade: grade, lot_cost_per_kg: 11.80, status: "READY_FOR_SALE", created_at: S.todayISO(), is_deleted: false });
+          const calcCost = S.calcWeightedRMCost(state.receiving.filter(r => !r.is_deleted)).totalFgCostPerKg || 10.50;
+          state.fgWarehouse.unshift({ pile_id: pileId, bay_no: bay, prod_ids: prodId, storage_cap_kg: 200000, physical_remaining_kg: wt, in_transit_kg: 0, internal_grade: grade, lot_cost_per_kg: Number(calcCost.toFixed(2)), status: "READY_FOR_SALE", created_at: S.todayISO(), is_deleted: false });
         }
         S.logAudit("WH_INPUT_FG", "T_FG_WH", pileId, `รับเข้ากอง ${pileId} (Bay ${bay}) จาก ${prodId} จำนวน ${S.fmtNum(wt)} กก.`);
         S.saveState();

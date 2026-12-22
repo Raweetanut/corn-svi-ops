@@ -6,11 +6,95 @@ window.CORNOPS_VIEWS.settings = function (container) {
   const S = window.CORNOPS_STATE;
   const state = S.getState();
 
-  let activeTab = "dry"; // dry | grades | customers | suppliers
+  let activeTab = "cost"; // cost | dry | grades | customers | suppliers
+  let editCostIdx = null;
   let editDryIdx = null;
   let editGradeIdx = null;
   let editCustIdx = null;
   let editSupIdx = null;
+
+  function renderCostTab() {
+    const list = state.costConfig || [];
+    const activeCfg = S.getActiveCostConfig();
+    return `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">ตั้งค่าต้นทุน & อัตราแปลงน้ำหนัก (M_Cost_Config — ซิงค์ Google Sheets อัตโนมัติ)</div>
+            <div style="font-size:12px;color:var(--text-muted)">
+              ค่าปัจจุบันที่มีผล (${S.fmtDateTH(activeCfg.effective_date)}):
+              <strong>ข้าวโพดฝัก</strong> หักซัง ${activeCfg.cob_shell_loss_pct}% + หักความชื้น ${activeCfg.wet_moisture_loss_pct}% = <strong>คงเหลือ ${activeCfg.default_yield_cob_pct}%</strong> |
+              <strong>เม็ดเปียก</strong> หักความชื้น ${activeCfg.wet_moisture_loss_pct}% = <strong>คงเหลือ ${activeCfg.default_yield_kernel_pct}%</strong> |
+              <strong>เม็ดแห้ง (≤${activeCfg.dry_moisture_threshold_pct}% / ปั๊ว)</strong> = <strong>100%</strong> |
+              ค่าแปรรูป/อบ <strong>${activeCfg.processing_cost_kg.toFixed(2)} ฿/กก.</strong>
+            </div>
+          </div>
+        </div>
+
+        <form id="addCostForm" class="form-grid" style="margin-bottom:14px">
+          <div class="form-field"><label>วันที่มีผล (Effective Date)</label><input type="date" id="ccDate" class="input" value="${S.todayISO()}" required></div>
+          <div class="form-field"><label>หักกะเทาะซัง (%)</label><input type="number" step="0.1" id="ccShell" class="input" value="${activeCfg.cob_shell_loss_pct}" required></div>
+          <div class="form-field"><label>หักความชื้นอบ (%)</label><input type="number" step="0.1" id="ccMoist" class="input" value="${activeCfg.wet_moisture_loss_pct}" required></div>
+          <div class="form-field"><label>เกณฑ์เม็ดแห้ง ≤ (%)</label><input type="number" step="0.1" id="ccDryTh" class="input" value="${activeCfg.dry_moisture_threshold_pct}" required></div>
+          <div class="form-field"><label>ค่าแปรรูป/อบ (฿/กก.)</label><input type="number" step="0.01" id="ccProc" class="input" value="${activeCfg.processing_cost_kg}" required></div>
+          <div class="form-field"><label>ค่าขนส่ง (฿/กก.)</label><input type="number" step="0.01" id="ccLogi" class="input" value="${activeCfg.logistics_cost_kg}" required></div>
+          <div class="form-field"><label>ดอกเบี้ย (%/เดือน)</label><input type="number" step="0.01" id="ccInt" class="input" value="${activeCfg.interest_rate_month_pct}" required></div>
+          <div class="form-field"><label>กำลังอบ/วัน (ตัน)</label><input type="number" id="ccCap" class="input" value="${activeCfg.daily_capacity_ton}" required></div>
+          <div class="form-field"><label>หมายเหตุ</label><input type="text" id="ccNotes" class="input" placeholder="เช่น ปรับตามฤดูเก็บเกี่ยว"></div>
+          <div class="form-field" style="display:flex;align-items:flex-end"><button type="submit" class="btn btn-primary" style="width:100%">+ บันทึกงวดตั้งค่าใหม่</button></div>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>วันที่มีผล</th>
+                <th class="num">หักซัง (%)</th>
+                <th class="num">หักชื้น (%)</th>
+                <th class="num">เม็ดแห้ง ≤ (%)</th>
+                <th class="num">Yield ฝัก (%)</th>
+                <th class="num">Yield เม็ดเปียก (%)</th>
+                <th class="num">ค่าอบ (฿/กก.)</th>
+                <th class="num">ค่าขนส่ง (฿/กก.)</th>
+                <th class="num">ดอกเบี้ย (%)</th>
+                <th class="num">กำลังอบ (ตัน)</th>
+                <th>หมายเหตุ</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map((c, idx) => {
+                const isEdit = editCostIdx === idx;
+                const sh = Number(c.cob_shell_loss_pct ?? 17);
+                const mo = Number(c.wet_moisture_loss_pct ?? 20);
+                const yCob = ((1 - sh / 100) * (1 - mo / 100) * 100).toFixed(1);
+                const yKer = ((1 - mo / 100) * 100).toFixed(1);
+                return `
+                  <tr style="${isEdit ? "background:var(--gold-50)" : ""}">
+                    <td><strong>${S.fmtDateTH(c.effective_date)}</strong></td>
+                    <td class="num">${isEdit ? `<input type="number" step="0.1" class="input btn-sm cc-shell" data-idx="${idx}" value="${sh}" style="width:65px">` : `${sh}%`}</td>
+                    <td class="num">${isEdit ? `<input type="number" step="0.1" class="input btn-sm cc-moist" data-idx="${idx}" value="${mo}" style="width:65px">` : `${mo}%`}</td>
+                    <td class="num">${isEdit ? `<input type="number" step="0.1" class="input btn-sm cc-dryth" data-idx="${idx}" value="${c.dry_moisture_threshold_pct ?? 15}" style="width:65px">` : `${c.dry_moisture_threshold_pct ?? 15}%`}</td>
+                    <td class="num"><span class="badge badge-green">${yCob}%</span></td>
+                    <td class="num"><span class="badge badge-gold">${yKer}%</span></td>
+                    <td class="num">${isEdit ? `<input type="number" step="0.01" class="input btn-sm cc-proc" data-idx="${idx}" value="${c.processing_cost_kg}" style="width:70px">` : Number(c.processing_cost_kg || 0).toFixed(2)}</td>
+                    <td class="num">${isEdit ? `<input type="number" step="0.01" class="input btn-sm cc-logi" data-idx="${idx}" value="${c.logistics_cost_kg}" style="width:70px">` : Number(c.logistics_cost_kg || 0).toFixed(2)}</td>
+                    <td class="num">${isEdit ? `<input type="number" step="0.01" class="input btn-sm cc-int" data-idx="${idx}" value="${c.interest_rate_month_pct}" style="width:65px">` : Number(c.interest_rate_month_pct || 0).toFixed(2)}</td>
+                    <td class="num">${isEdit ? `<input type="number" class="input btn-sm cc-cap" data-idx="${idx}" value="${c.daily_capacity_ton}" style="width:70px">` : S.fmtNum(c.daily_capacity_ton)}</td>
+                    <td style="font-size:12px">${isEdit ? `<input type="text" class="input btn-sm cc-notes" data-idx="${idx}" value="${c.notes || ""}" style="width:160px">` : (c.notes || "-")}</td>
+                    <td style="display:flex;gap:6px">
+                      <button class="btn btn-outline btn-sm btn-edit-cost" data-idx="${idx}" title="แก้ไข">✏️</button>
+                      <button class="btn btn-primary btn-sm btn-save-cost" data-idx="${idx}" title="บันทึก" ${!isEdit ? "disabled style=\"opacity:0.45;cursor:not-allowed\"" : ""}>💾</button>
+                    </td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
 
   function renderDryTab() {
     const list = state.dryMethods || [];
@@ -191,21 +275,80 @@ window.CORNOPS_VIEWS.settings = function (container) {
   function render() {
     container.innerHTML = `
       <div class="subtabs">
-        <button class="subtab-btn ${activeTab === "dry" ? "active" : ""}" data-tab="dry">1. รูปแบบการอบ</button>
-        <button class="subtab-btn ${activeTab === "grades" ? "active" : ""}" data-tab="grades">2. เกรด & Min/Max</button>
-        <button class="subtab-btn ${activeTab === "customers" ? "active" : ""}" data-tab="customers">3. ลูกค้า & เครดิต</button>
-        <button class="subtab-btn ${activeTab === "suppliers" ? "active" : ""}" data-tab="suppliers">4. ผู้ขายข้าวโพด (Supplier)</button>
+        <button class="subtab-btn ${activeTab === "cost" ? "active" : ""}" data-tab="cost">1. ต้นทุน & อัตราแปลง (M_Cost_Config)</button>
+        <button class="subtab-btn ${activeTab === "dry" ? "active" : ""}" data-tab="dry">2. รูปแบบการอบ</button>
+        <button class="subtab-btn ${activeTab === "grades" ? "active" : ""}" data-tab="grades">3. เกรด & Min/Max</button>
+        <button class="subtab-btn ${activeTab === "customers" ? "active" : ""}" data-tab="customers">4. ลูกค้า & เครดิต</button>
+        <button class="subtab-btn ${activeTab === "suppliers" ? "active" : ""}" data-tab="suppliers">5. ผู้ขายข้าวโพด (Supplier)</button>
       </div>
       <div>
-        ${activeTab === "dry" ? renderDryTab() : activeTab === "grades" ? renderGradesTab() : activeTab === "customers" ? renderCustomersTab() : renderSuppliersTab()}
+        ${activeTab === "cost" ? renderCostTab() : activeTab === "dry" ? renderDryTab() : activeTab === "grades" ? renderGradesTab() : activeTab === "customers" ? renderCustomersTab() : renderSuppliersTab()}
       </div>
     `;
 
     container.querySelectorAll(".subtab-btn").forEach(b => b.addEventListener("click", () => {
       activeTab = b.dataset.tab;
-      editDryIdx = editGradeIdx = editCustIdx = editSupIdx = null;
+      editCostIdx = editDryIdx = editGradeIdx = editCustIdx = editSupIdx = null;
       render();
     }));
+
+    if (activeTab === "cost") {
+      container.querySelector("#addCostForm").addEventListener("submit", e => {
+        e.preventDefault();
+        const sh = Number(container.querySelector("#ccShell").value);
+        const mo = Number(container.querySelector("#ccMoist").value);
+        const dryTh = Number(container.querySelector("#ccDryTh").value);
+        const activeCfg = S.getActiveCostConfig();
+        const row = {
+          effective_date: container.querySelector("#ccDate").value,
+          processing_cost_kg: Number(container.querySelector("#ccProc").value),
+          logistics_cost_kg: Number(container.querySelector("#ccLogi").value),
+          interest_rate_month_pct: Number(container.querySelector("#ccInt").value),
+          daily_capacity_ton: Number(container.querySelector("#ccCap").value),
+          capacity_alert_pct: activeCfg.capacity_alert_pct || 30,
+          default_yield_cob_pct: Number(((1 - sh / 100) * (1 - mo / 100) * 100).toFixed(1)),
+          default_yield_kernel_pct: Number(((1 - mo / 100) * 100).toFixed(1)),
+          base_moisture_pct: activeCfg.base_moisture_pct || 30.0,
+          max_buy_moisture_pct: activeCfg.max_buy_moisture_pct || 35.0,
+          notes: container.querySelector("#ccNotes").value.trim(),
+          cob_shell_loss_pct: sh,
+          wet_moisture_loss_pct: mo,
+          dry_moisture_threshold_pct: dryTh
+        };
+        const existIdx = state.costConfig.findIndex(x => String(x.effective_date) === String(row.effective_date));
+        if (existIdx >= 0) state.costConfig[existIdx] = row;
+        else state.costConfig.unshift(row);
+        S.pushToSheets("M_Cost_Config", "upsert", { keyCol: "effective_date", row });
+        S.logAudit("MASTER_UPDATE", "M_Cost_Config", row.effective_date, `ตั้งค่าหักซัง ${sh}%, หักชื้น ${mo}%, ค่าอบ ${row.processing_cost_kg} ฿/กก.`);
+        S.saveState();
+        window.CORNOPS_APP.toast(`บันทึก M_Cost_Config (${row.effective_date}) และซิงค์ Sheets เรียบร้อย`, "success");
+        render();
+      });
+      container.querySelectorAll(".btn-edit-cost").forEach(b => b.addEventListener("click", () => { editCostIdx = Number(b.dataset.idx); render(); }));
+      container.querySelectorAll(".btn-save-cost").forEach(b => b.addEventListener("click", () => {
+        const idx = Number(b.dataset.idx);
+        const c = state.costConfig[idx];
+        const sh = Number(container.querySelector(`.cc-shell[data-idx="${idx}"]`).value);
+        const mo = Number(container.querySelector(`.cc-moist[data-idx="${idx}"]`).value);
+        const dryTh = Number(container.querySelector(`.cc-dryth[data-idx="${idx}"]`).value);
+        c.cob_shell_loss_pct = sh;
+        c.wet_moisture_loss_pct = mo;
+        c.dry_moisture_threshold_pct = dryTh;
+        c.default_yield_cob_pct = Number(((1 - sh / 100) * (1 - mo / 100) * 100).toFixed(1));
+        c.default_yield_kernel_pct = Number(((1 - mo / 100) * 100).toFixed(1));
+        c.processing_cost_kg = Number(container.querySelector(`.cc-proc[data-idx="${idx}"]`).value);
+        c.logistics_cost_kg = Number(container.querySelector(`.cc-logi[data-idx="${idx}"]`).value);
+        c.interest_rate_month_pct = Number(container.querySelector(`.cc-int[data-idx="${idx}"]`).value);
+        c.daily_capacity_ton = Number(container.querySelector(`.cc-cap[data-idx="${idx}"]`).value);
+        c.notes = container.querySelector(`.cc-notes[data-idx="${idx}"]`).value.trim();
+        S.pushToSheets("M_Cost_Config", "upsert", { keyCol: "effective_date", row: c });
+        S.logAudit("MASTER_UPDATE", "M_Cost_Config", c.effective_date, `แก้ไขหักซัง ${sh}%, หักชื้น ${mo}%, ค่าอบ ${c.processing_cost_kg} ฿/กก.`);
+        S.saveState();
+        editCostIdx = null;
+        window.CORNOPS_APP.toast(`อัปเดต M_Cost_Config (${c.effective_date}) ลง Sheets เรียบร้อย`, "success");
+        render();
+      }));
+    }
 
     if (activeTab === "dry") {
       container.querySelector("#addDryForm").addEventListener("submit", e => {

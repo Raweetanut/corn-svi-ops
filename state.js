@@ -21,6 +21,7 @@
       customers: JSON.parse(JSON.stringify(C.customers)),
       mixFormulas: JSON.parse(JSON.stringify(C.mixFormulas)),
       warehouses: JSON.parse(JSON.stringify(C.warehouses)),
+      costConfig: JSON.parse(JSON.stringify(C.costConfig)),
       suppliers: [
         { supplier_id: "SUP-WALKIN", supplier_name: "ทั่วไป (Walk-in เกษตรกรรายย่อย)", supplier_type: "ชาวไร่", alias_names: "ทั่วไป", default_corn_type: "KERNEL", total_deliveries: 2450, total_weight_kg: 9850000, is_active: true },
         { supplier_id: "SUP-001", supplier_name: "วิสูตร สว่างแสงทอง", supplier_type: "ชาวไร่", alias_names: "", default_corn_type: "KERNEL", total_deliveries: 142, total_weight_kg: 685400, is_active: true },
@@ -95,6 +96,7 @@
     if (!state.customers) state.customers = JSON.parse(JSON.stringify(C.customers));
     if (!state.mixFormulas) state.mixFormulas = JSON.parse(JSON.stringify(C.mixFormulas));
     if (!state.warehouses) state.warehouses = JSON.parse(JSON.stringify(C.warehouses));
+    if (!state.costConfig || !state.costConfig.length) state.costConfig = JSON.parse(JSON.stringify(C.costConfig));
     rebuildIndex();
     return state;
   }
@@ -226,6 +228,29 @@
     if (d.M_Grades && d.M_Grades.length) s.grades = d.M_Grades;
     if (d.M_Customers && d.M_Customers.length) s.customers = d.M_Customers;
     if (d.M_Mix_Formulas && d.M_Mix_Formulas.length) s.mixFormulas = d.M_Mix_Formulas;
+    if (d.M_Cost_Config && d.M_Cost_Config.length) {
+      s.costConfig = d.M_Cost_Config.map(c => {
+        const shellLoss = Number(c.cob_shell_loss_pct !== undefined && c.cob_shell_loss_pct !== "" ? c.cob_shell_loss_pct : 17.0);
+        const moistLoss = Number(c.wet_moisture_loss_pct !== undefined && c.wet_moisture_loss_pct !== "" ? c.wet_moisture_loss_pct : 20.0);
+        const dryThresh = Number(c.dry_moisture_threshold_pct !== undefined && c.dry_moisture_threshold_pct !== "" ? c.dry_moisture_threshold_pct : 15.0);
+        return {
+          ...c,
+          effective_date: toBangkokDate(c.effective_date),
+          processing_cost_kg: Number(c.processing_cost_kg || 0),
+          logistics_cost_kg: Number(c.logistics_cost_kg || 0),
+          interest_rate_month_pct: Number(c.interest_rate_month_pct || 0),
+          daily_capacity_ton: Number(c.daily_capacity_ton || 300),
+          capacity_alert_pct: Number(c.capacity_alert_pct || 30),
+          cob_shell_loss_pct: shellLoss,
+          wet_moisture_loss_pct: moistLoss,
+          dry_moisture_threshold_pct: dryThresh,
+          default_yield_cob_pct: Number(((1 - shellLoss / 100) * (1 - moistLoss / 100) * 100).toFixed(1)),
+          default_yield_kernel_pct: Number(((1 - moistLoss / 100) * 100).toFixed(1)),
+          base_moisture_pct: Number(c.base_moisture_pct || 30.0),
+          max_buy_moisture_pct: Number(c.max_buy_moisture_pct || 35.0)
+        };
+      });
+    }
     if (d.T_Receiving && d.T_Receiving.length) {
       s.receiving = d.T_Receiving.map(r => ({
         ...r,
@@ -325,6 +350,101 @@
   }
 
   // Business Rule Calculators
+  function getActiveCostConfig() {
+    const s = getState();
+    const list = s.costConfig && s.costConfig.length ? s.costConfig : window.CORNOPS_CONFIG.costConfig;
+    const sorted = [...list].sort((a, b) => String(b.effective_date || "").localeCompare(String(a.effective_date || "")));
+    const c = sorted[0] || {};
+    const shellLoss = Number(c.cob_shell_loss_pct !== undefined && c.cob_shell_loss_pct !== "" ? c.cob_shell_loss_pct : 17.0);
+    const moistLoss = Number(c.wet_moisture_loss_pct !== undefined && c.wet_moisture_loss_pct !== "" ? c.wet_moisture_loss_pct : 20.0);
+    const dryThresh = Number(c.dry_moisture_threshold_pct !== undefined && c.dry_moisture_threshold_pct !== "" ? c.dry_moisture_threshold_pct : 15.0);
+    return {
+      effective_date: c.effective_date || todayISO(),
+      processing_cost_kg: Number(c.processing_cost_kg || 0.67),
+      logistics_cost_kg: Number(c.logistics_cost_kg || 0.35),
+      interest_rate_month_pct: Number(c.interest_rate_month_pct || 1.0),
+      daily_capacity_ton: Number(c.daily_capacity_ton || 300),
+      capacity_alert_pct: Number(c.capacity_alert_pct || 30),
+      cob_shell_loss_pct: shellLoss,
+      wet_moisture_loss_pct: moistLoss,
+      dry_moisture_threshold_pct: dryThresh,
+      default_yield_cob_pct: Number(((1 - shellLoss / 100) * (1 - moistLoss / 100) * 100).toFixed(1)),
+      default_yield_kernel_pct: Number(((1 - moistLoss / 100) * 100).toFixed(1)),
+      base_moisture_pct: Number(c.base_moisture_pct || 30.0),
+      max_buy_moisture_pct: Number(c.max_buy_moisture_pct || 35.0),
+      notes: c.notes || ""
+    };
+  }
+
+  // แปลงน้ำหนักดิบเป็นน้ำหนักเม็ดแห้งเทียบเท่า (Dry Equivalent kg) ตามสูตรทำงานจริง SVI
+  function calcDryEquiv(recvRow) {
+    const cfg = getActiveCostConfig();
+    const wt = Number(recvRow.net_weight_kg || 0);
+    if (wt <= 0) return { dryKg: 0, yieldPct: 0, formType: "EMPTY", modeLabel: "-" };
+
+    const shellRate = cfg.cob_shell_loss_pct / 100;
+    const moistRate = cfg.wet_moisture_loss_pct / 100;
+
+    if (isCob(recvRow.corn_type)) {
+      const afterShell = wt - Math.round(wt * shellRate);
+      const dryKg = afterShell - Math.round(afterShell * moistRate);
+      const yieldPct = (dryKg / wt) * 100;
+      return {
+        dryKg,
+        yieldPct,
+        formType: "COB",
+        modeLabel: `ฝัก (-ซัง ${cfg.cob_shell_loss_pct}% / -ชื้น ${cfg.wet_moisture_loss_pct}%)`
+      };
+    }
+
+    // ข้าวโพดเม็ด: แยก "เม็ดแห้ง (ปั๊ว/PO หรือความชื้น <= เกณฑ์)" vs "เม็ดเปียก"
+    const moist = Number(recvRow.moisture_pct || 0);
+    const supName = String(recvRow.supplier_name || "");
+    const isPuaDry = /ปั๊ว|ปั้ว/i.test(supName) || (moist > 0 && moist <= cfg.dry_moisture_threshold_pct);
+    if (isPuaDry) {
+      return {
+        dryKg: wt,
+        yieldPct: 100,
+        formType: "DRY_KERNEL",
+        modeLabel: "เม็ดแห้ง (100%)"
+      };
+    }
+
+    const dryKg = Math.round(wt * (1 - moistRate));
+    return {
+      dryKg,
+      yieldPct: (1 - moistRate) * 100,
+      formType: "WET_KERNEL",
+      modeLabel: `เม็ดเปียก (-ชื้น ${cfg.wet_moisture_loss_pct}%)`
+    };
+  }
+
+  // คำนวณต้นทุนวัตถุดิบเฉลี่ยถ่วงน้ำหนัก (Weighted Average RM Cost & Total FG Cost)
+  function calcWeightedRMCost(recvRows) {
+    const cfg = getActiveCostConfig();
+    let totalRawKg = 0;
+    let totalDryKg = 0;
+    let totalAmount = 0;
+    (recvRows || []).forEach(r => {
+      const wt = Number(r.net_weight_kg || 0);
+      const amt = Number(r.net_amount || 0);
+      if (wt <= 0) return;
+      totalRawKg += wt;
+      totalDryKg += calcDryEquiv(r).dryKg;
+      totalAmount += amt;
+    });
+    const rmCostPerKg = totalDryKg > 0 ? totalAmount / totalDryKg : 0;
+    const totalFgCostPerKg = rmCostPerKg > 0 ? rmCostPerKg + cfg.processing_cost_kg : 0;
+    return {
+      totalRawKg,
+      totalDryKg,
+      totalAmount,
+      rmCostPerKg,
+      processingCostPerKg: cfg.processing_cost_kg,
+      totalFgCostPerKg
+    };
+  }
+
   function calcYieldPct(prod) {
     return prod.input_kg > 0 ? (prod.output_kg / prod.input_kg) * 100 : 0;
   }
@@ -593,6 +713,9 @@
     syncFromSheets,
     pushToSheets,
     logAudit,
+    getActiveCostConfig,
+    calcDryEquiv,
+    calcWeightedRMCost,
     calcYieldPct,
     calcAvailableKg,
     calcAflatoxinAvg,
